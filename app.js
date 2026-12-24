@@ -1,4 +1,7 @@
 import { FLOORS, INTERVIEW } from "./questions.js";
+import { ANSWERS, SPOKEN } from "./answers.js";
+import { PAY, GOALS, TROPHIES, SHOP, buy, count, freshRewards, newTrophies, onDay, sayAloud } from "./rewards.js";
+import { DECOR } from "./decor.js";
 import { schedule, isLit, isDue, pickRound, shuffle } from "./progress.js";
 
 const ROUND = 8;
@@ -8,10 +11,10 @@ const RANKS = [[0, "Visitor"], [150, "Intern"], [450, "Junior"], [1000, "SDE-1"]
 const SAVE = "top-floor";
 const app = document.getElementById("app");
 
-const questions = new Map(FLOORS.flatMap((floor) => floor.questions.map((q) => [`${floor.id}/${q.id}`, { ...q, key: `${floor.id}/${q.id}`, floor }])));
+const questions = new Map(FLOORS.flatMap((floor) => floor.questions.map((q) => [`${floor.id}/${q.id}`, { ...q, ...ANSWERS[`${floor.id}/${q.id}`], key: `${floor.id}/${q.id}`, floor }])));
 const keysOf = (floor) => floor.questions.map((q) => `${floor.id}/${q.id}`);
 
-const fresh = () => ({ cards: {}, xp: 0, streak: 0, lastDay: "", at: "lobby", sound: true, best: 0 });
+const fresh = () => ({ cards: {}, xp: 0, streak: 0, lastDay: "", at: "lobby", sound: true, best: 0, ...freshRewards() });
 let state = load();
 
 function load() {
@@ -42,7 +45,8 @@ function h(tag, props = {}, ...children) {
 let stopClock = () => {};
 function show(...nodes) {
   stopClock();
-  app.replaceChildren(...nodes);
+  window.speechSynthesis?.cancel();
+  app.replaceChildren(...nodes.filter(Boolean));
   scrollTo(0, 0);
 }
 const say = (text) => { document.getElementById("say").textContent = text; };
@@ -78,15 +82,85 @@ function feel(right) {
   navigator.vibrate?.(right ? 15 : [40, 40, 40]);
 }
 
-function record(key, right) {
-  state.cards[key] = schedule(state.cards[key], right, Date.now());
+// ---------- rewards
+function toast(...lines) {
+  document.querySelector(".toast")?.remove();
+  const node = h("div", { class: "toast", onanimationend: () => node.remove() }, lines.map((line) => h("div", {}, line)));
+  document.body.append(node);
+  say(lines.join(". "));
+}
+function celebrate({ coins, goal }, quiet) {
+  const litOn = FLOORS.map((floor) => keysOf(floor).filter((key) => isLit(state.cards[key])).length);
+  const won = newTrophies(state, {
+    lit: litOn.reduce((a, b) => a + b), floors: litOn.filter((lit, i) => lit === FLOORS[i].questions.length).length, allFloors: FLOORS.length, streak: streakNow() });
   save();
+  const lines = [...won.map((t) => `Trophy: ${t.name}`), goal && `Daily goal done: ${goal.name}`, coins > 0 && !(quiet && !goal) && `+${coins} coins`].filter(Boolean);
+  if (lines.length) toast(...lines);
+}
+function record(key, right) {
+  const lit = isLit(state.cards[key]);
+  state.cards[key] = schedule(state.cards[key], right, Date.now());
+  if (!right) return save();
+  const nowLit = !lit && isLit(state.cards[key]);
+  const paid = PAY.right + (nowLit ? PAY.lit : 0);
+  state.coins += paid;
+  const { coins, goal } = count(state, "right", day());
+  celebrate({ coins: coins + paid, goal }, !nowLit);
 }
 function finish(xp) {
+  if (state.lastDay !== day()) state.coins += PAY.streak * Math.min(streakNow() + 1, 7);
   state.streak = state.lastDay === day() ? state.streak : streakNow() + 1;
   state.lastDay = day();
   state.xp += xp;
-  save();
+  celebrate({ coins: 0 });
+}
+
+// ---------- the answer, broken down
+const canSpeak = "speechSynthesis" in window;
+function speak(text) {
+  speechSynthesis.cancel();
+  const words = new SpeechSynthesisUtterance(text);
+  words.lang = "en-US";
+  words.rate = 0.92;
+  speechSynthesis.speak(words);
+}
+function sayIt(key, text) {
+  const done = () => onDay(state.today, day()).keys.includes(key);
+  const label = () => (done() ? "Said today" : "I said it out loud");
+  const said = button(label(), () => {
+    celebrate(sayAloud(state, key, day()));
+    tone(659, 880);
+    said.replaceChildren(label());
+    said.disabled = true;
+  }, "plain", done() ? "" : `+${PAY.said} coins`);
+  said.disabled = done();
+  return h("div", { class: "aloud" }, canSpeak && button("Listen", () => speak(text), "plain"), said);
+}
+const breakdown = (q) => h("div", { class: "explain" },
+  h("section", {}, h("h3", {}, "Why"), h("p", {}, q.why)),
+  h("section", {}, h("h3", {}, "In plain words"), h("p", {}, q.easy)),
+  h("section", { class: "speech" }, h("h3", {}, "Say it like this"), h("p", {}, q.spoken), sayIt(q.key, q.spoken)));
+function spokenBreakdown(item, tick) {
+  const { say: lines, avoid, code } = SPOKEN[item.id];
+  return [
+    h("ul", { class: "points" }, item.points.map((point, i) => h("li", {},
+      tick ? h("label", {}, h("input", { type: "checkbox" }), h("strong", {}, point)) : h("strong", {}, point),
+      h("p", { class: "line" }, lines[i])))),
+    code && h("pre", { tabindex: "0" }, code),
+    h("div", { class: "explain" }, h("section", {}, h("h3", {}, "Avoid"), h("p", {}, avoid)), h("section", {}, h("h3", {}, "Tip"), h("p", {}, item.tip))),
+    sayIt(`talk/${item.id}`, lines.join(" "))];
+}
+const review = (keys) => h("div", { class: "book" }, keys.map((key) => {
+  const q = questions.get(key);
+  return h("details", {}, h("summary", {}, q.type === "judge" ? `True or false? ${q.q}` : q.q),
+    h("p", { class: "scene" }, q.scene), codeBlock(q), h("p", { class: "truth" }, answerOf(q)), breakdown(q));
+}));
+function confetti() {
+  const colours = ["#ffd447", "#c43d26", "#2f7d46", "#9bd7ec"];
+  const bits = Array.from({ length: 36 }, (_, i) => h("i", { style: `left:${Math.random() * 100}%;background:${colours[i % 4]};animation-delay:${Math.random() * 0.5}s` }));
+  const node = h("div", { class: "confetti", "aria-hidden": "true" }, bits);
+  setTimeout(() => node.remove(), 2600);
+  return node;
 }
 function countdown(seconds, tick, end) {
   stopClock();
@@ -126,14 +200,18 @@ function home() {
       h("span", { class: "sign" }, floor.name), h("div", {}, floor.topic),
       h("div", { class: "panes" }, cards.map((card) => h("i", { class: isLit(card) ? "lit" : card?.box ? "half" : "" }))));
   }).reverse();
+  document.documentElement.classList.toggle("sunset", state.owned.includes("sunset"));
+  const decor = (...ids) => ids.filter((id) => state.owned.includes(id)).map((id) => { const node = h("span", { class: `decor ${id}` }); node.innerHTML = DECOR[id]; return node; });
+  const goalsLeft = GOALS.filter((g) => onDay(state.today, day())[g.id] < g.need).length;
   show(
     h("header", { class: "top" },
       h("span", {}, h("b", {}, String(streakNow())), streakNow() === 1 ? "day" : "days"),
       h("span", { class: "rank" }, h("b", {}, rank), h("div", { class: "meter", role: "img", "aria-label": `${state.xp} points` }, h("i", { style: `width:${to === from ? 100 : (100 * (state.xp - from)) / (to - from)}%` }))),
+      h("button", { class: "coins", onclick: rewards, "aria-label": `${state.coins} coins. Rewards, ${goalsLeft} daily goals left` }, h("b", {}, String(state.coins)), "coins"),
       iconButton("gear", "Settings", settings)),
-    h("div", { class: "roof" }, h("button", { onclick: interview }, h("h2", {}, "Interview room"), "Say your answers out loud, against the clock")),
+    h("div", { class: `roof ${state.owned.some((id) => ["cat", "flag", "balloon"].includes(id)) ? "tall" : ""}` }, decor("cat", "flag", "balloon"), h("button", { onclick: talk }, h("h2", {}, "Interview room"), "Say your answers out loud, against the clock")),
     h("div", { class: "tower" }, floors),
-    h("div", { class: "street" }),
+    h("div", { class: "street" }, decor("lamp", "tree", "taxi")),
     h("nav", { class: "dock" },
       button("Play", () => round([...questions.keys()], "Mixed round"), "go", due ? `${due} to review` : "A mix from every floor"),
       button("Speed run", speed, "plain", state.best ? `Best: ${state.best}` : "60 seconds")));
@@ -151,14 +229,56 @@ function choose(floor) {
   const dialog = sheet(h("h2", {}, floor.name), h("p", {}, floor.topic),
     h("div", { class: "stack" },
       button("Play this floor", go(() => round(keysOf(floor), floor.name)), "go"),
-      button("Flashcards", go(() => flashcards(floor)))));
+      button("Flashcards", go(() => flashcards(floor))),
+      button("Read the answers", go(() => book(floor.name, review(keysOf(floor)))), "plain")));
+}
+function talk() {
+  const go = (start) => () => { dialog.close(); start(); };
+  const dialog = sheet(h("h2", {}, "Interview room"), h("p", {}, "Three questions, 90 seconds each. Speak first, then compare with a model answer."),
+    h("div", { class: "stack" },
+      button("Start", go(interview), "go"),
+      button("Read the model answers", go(() => book("Interview room", h("div", { class: "book" }, INTERVIEW.map((item) =>
+        h("details", {}, h("summary", {}, item.q), spokenBreakdown(item)))))), "plain")));
+}
+function book(title, answers) {
+  show(h("div", { class: "play" },
+    h("div", { class: "bar" }, iconButton("close", "Close the answers", home), h("span", { class: "sign" }, title)),
+    h("p", { class: "hint" }, "Tap a question to open its answer. Read it, close it, then say it in your own words."), answers));
+}
+function rewards() {
+  const today = onDay(state.today, day());
+  show(h("div", { class: "play" },
+    h("div", { class: "bar" }, iconButton("close", "Close rewards", home), h("span", { class: "sign" }, `${state.coins} coins`)),
+    h("div", { class: "done rewards" },
+      h("h2", {}, "Today"),
+      h("ul", { class: "rows" }, GOALS.map((g) => {
+        const at = Math.min(today[g.id], g.need);
+        return h("li", {}, h("div", {}, h("strong", {}, g.name), h("div", { class: "meter" }, h("i", { style: `width:${(100 * at) / g.need}%` }))), h("span", {}, at === g.need ? "Done" : `${at} of ${g.need}, +${g.coins}`));
+      })),
+      h("h2", {}, "Decorate your tower"),
+      h("ul", { class: "shop" }, SHOP.map((item) => {
+        const owned = state.owned.includes(item.id);
+        const art = h("span", { class: "art" });
+        art.innerHTML = DECOR[item.id];
+        const get = button(owned ? "Yours" : `${item.price} coins`, () => { if (buy(state, item.id)) { save(); tone(523, 659, 784); rewards(); toast(`${item.name} added to your tower`); } }, owned ? "plain" : "go");
+        get.disabled = owned || state.coins < item.price;
+        get.setAttribute("aria-label", owned ? `${item.name}, yours` : `Buy ${item.name} for ${item.price} coins`);
+        return h("li", {}, art, h("strong", {}, item.name), get);
+      })),
+      h("h2", {}, "Trophies"),
+      h("ul", { class: "rows" }, TROPHIES.map((t) => {
+        const won = state.trophies.includes(t.id);
+        return h("li", { class: won ? "won" : "" }, h("div", {}, h("strong", {}, t.name), h("div", {}, t.how)), h("span", {}, won ? "Won" : "Not yet"));
+      })),
+      h("h2", {}, "How to earn coins"),
+      h("p", {}, `Right answer: ${PAY.right}. Said out loud: ${PAY.said}. Window fully lit: ${PAY.lit}. Round with no misses: ${PAY.clean}. Interview point covered: ${PAY.talk}. First game of the day: ${PAY.streak} for each day in a row, up to ${PAY.streak * 7}.`))));
 }
 function settings() {
   const sound = button(state.sound ? "Turn sound off" : "Turn sound on", () => { state.sound = !state.sound; save(); dialog.close(); });
   const dialog = sheet(h("h2", {}, "Settings"),
     h("p", {}, "A window half lights when you answer right. It lights fully when you are right again on a later day. Progress stays on this device."),
     h("div", { class: "stack" }, sound,
-      button("Erase all progress", () => { if (confirm("Erase your points, streak and every lit window?")) { state = fresh(); save(); dialog.close(); home(); } }, "plain")));
+      button("Erase all progress", () => { if (confirm("Erase your points, coins, streak, decorations and every lit window?")) { state = fresh(); save(); dialog.close(); home(); } }, "plain")));
 }
 
 // ---------- a round of questions
@@ -167,6 +287,7 @@ function round(keys, title) {
   const total = queue.length;
   const litBefore = new Set(keys.filter((key) => isLit(state.cards[key])));
   const missed = new Set();
+  const coinsBefore = state.coins;
   let solved = 0, combo = 0, xp = 0;
 
   function next() {
@@ -177,50 +298,57 @@ function round(keys, title) {
     const comboText = h("span", { class: "combo" }, combo > 1 ? `${combo} in a row` : "");
     const page = h("div", { class: "play" },
       h("div", { class: "bar" }, iconButton("close", "Leave this round", home), h("div", { class: "shaft", role: "img", "aria-label": `${solved} of ${total} done` }, car), comboText),
-      h("div", { class: "ask" }, h("h1", {}, q.q), codeBlock(q)), answers);
+      h("div", { class: "ask" }, h("p", { class: "scene" }, q.scene), h("h1", {}, q.q), codeBlock(q)), answers);
 
-    const settle = (right) => {
+    const settle = (right, shown) => {
+      give.remove();
       const again = missed.has(q.key);
       if (right) {
         solved++;
         combo++;
         xp += again ? 5 : 10 + Math.min(combo - 1, 5) * 2;
-        if (!again) record(q.key, true);
+        if (again) state.coins += PAY.retry;
+        else record(q.key, true);
       } else {
         combo = 0;
         missed.add(q.key);
         record(q.key, false);
         queue.push(q.key);
-        answers.classList.add("shake");
+        if (!shown) answers.classList.add("shake");
       }
-      feel(right);
+      if (!shown) feel(right);
       car.style.left = `${(solved / total) * 100}%`;
       car.style.translate = `-${(solved / total) * 100}%`;
       comboText.textContent = combo > 1 ? `${combo} in a row` : "";
       const go = button("Continue", next);
-      const heading = right ? "Right" : "Not quite, you will see it again";
-      page.append(h("div", { class: `note ${right ? "" : "bad"}` }, h("h2", {}, heading), h("p", {}, q.why), go));
-      say(`${heading}. ${q.why}`);
+      const heading = right ? "Right" : shown ? "Here is the answer" : "Not quite";
+      const note = h("div", { class: `note ${right || shown ? "" : "bad"}` }, h("h2", {}, heading),
+        !right && h("p", { class: "truth" }, answerOf(q)), !right && h("p", {}, "You will see this one again before the round ends."),
+        breakdown(q), h("div", { class: "stick" }, go));
+      page.append(note);
+      say(`${heading}. ${right ? "" : answerOf(q)}. ${q.why}`);
       go.focus({ preventScroll: true });
-      go.scrollIntoView({ block: "end", behavior: "smooth" });
+      note.scrollIntoView({ block: "start", behavior: "smooth" });
     };
+    const give = h("button", { class: "give", onclick: () => { lock(answers); settle(false, true); } }, "Show me the answer");
+    page.append(give);
     ({ pick: askPick, judge: askJudge, order: askOrder })[q.type](q, answers, settle);
     show(page);
   }
 
   function results() {
+    const clean = missed.size === 0;
+    if (clean) { state.coins += PAY.clean; count(state, "clean", day()); }
     finish(xp);
     tone(523, 659, 784, 1047);
     const newlyLit = keys.filter((key) => isLit(state.cards[key]) && !litBefore.has(key)).length;
     const first = total - missed.size;
-    show(h("div", { class: "play" },
+    const earned = state.coins - coinsBefore;
+    show(clean && confetti(), h("div", { class: "play" },
       h("div", { class: "done" },
         h("h1", {}, first === total ? "Clean ride" : `${first} of ${total}`),
-        h("p", {}, `${title}: ${first} right the first time. You earned ${xp} points${newlyLit ? ` and lit ${newlyLit} window${newlyLit > 1 ? "s" : ""}` : ""}.`),
-        missed.size > 0 && [h("h2", {}, "Look at these again"), h("dl", {}, [...missed].map((key) => {
-          const q = questions.get(key);
-          return h("div", {}, h("dt", {}, q.q), h("dd", { style: "white-space:pre-line" }, answerOf(q)));
-        }))]),
+        h("p", {}, `${title}: ${first} right the first time. You earned ${xp} points and ${earned} coins${newlyLit ? `, and lit ${newlyLit} window${newlyLit > 1 ? "s" : ""}` : ""}.`),
+        missed.size > 0 && [h("h2", {}, "Look at these again"), review([...missed])]),
       h("div", { class: "stack" }, button("Play another", () => round(keys, title), "go"), button("Back to the tower", home))));
   }
   next();
@@ -297,12 +425,13 @@ function flashcards(floor) {
     const card = h("button", { class: "card", onclick: () => {
       if (card.classList.contains("back")) return;
       card.classList.add("back");
-      card.replaceChildren(h("span", { class: "sign", style: "white-space:pre-line" }, answerOf(q)), h("span", {}, q.why));
-      say(`${answerOf(q)}. ${q.why}`);
+      card.replaceChildren(h("span", { class: "sign", style: "white-space:pre-line" }, answerOf(q)));
+      card.after(breakdown(q));
+      say(`${answerOf(q)}. ${q.easy}`);
       const mark = (right) => () => { record(q.key, right); feel(right); known += right; next(); };
       foot.classList.add("pair");
       foot.replaceChildren(button("Missed it", mark(false)), button("Knew it", mark(true), "go"));
-    } }, h("span", { class: "sign" }, q.type === "judge" ? `True or false? ${q.q}` : q.q), codeBlock(q));
+    } }, h("span", {}, q.scene), h("span", { class: "sign" }, q.type === "judge" ? `True or false? ${q.q}` : q.q), codeBlock(q));
     show(h("div", { class: "play" }, h("div", { class: "bar" }, iconButton("close", "Leave the cards", home), h("span", {}, `${total - queue.length} of ${total}, ${floor.name}`)), card, foot));
   })();
 }
@@ -314,7 +443,8 @@ function speed() {
   const clock = h("span", { class: "clock" }, String(SPEED_S));
   const points = h("span", { class: "shaft", style: "background:none;height:auto" }, "0 right");
   const card = h("div", { class: "card", "aria-live": "polite" });
-  let truth, startX, open = true;
+  const slipped = new Set();
+  let truth, current, startX, open = true;
   const end = () => {
     open = false;
     const best = Math.max(0, score - slips);
@@ -323,11 +453,12 @@ function speed() {
     finish(best * 2);
     tone(523, 659, 784);
     show(h("div", { class: "play" },
-      h("div", { class: "done" }, h("h1", {}, String(best)), h("p", {}, `${score} right, ${slips} wrong. ${record ? "That is your new best." : `Your best is ${state.best}.`} You earned ${best * 2} points.`)),
+      h("div", { class: "done" }, h("h1", {}, String(best)), h("p", {}, `${score} right, ${slips} wrong. ${record ? "That is your new best." : `Your best is ${state.best}.`} You earned ${best * 2} points.`),
+        slipped.size > 0 && [h("h2", {}, "The ones you missed"), review([...slipped])]),
       h("div", { class: "stack" }, button("Run again", speed, "go"), button("Back to the tower", home))));
   };
   const deal = () => {
-    const q = deck[i++ % deck.length];
+    const q = current = deck[i++ % deck.length];
     truth = q.type === "judge" ? q.right : Math.random() < 0.5;
     card.replaceChildren(h("span", {}, q.type === "judge" ? "True or false?" : q.q),
       h("span", { class: "sign" }, q.type === "judge" ? q.q : truth ? q.right : shuffle(q.wrong, Math.random)[0]));
@@ -336,6 +467,7 @@ function speed() {
     if (!open) return;
     const right = value === truth;
     right ? score++ : slips++;
+    if (!right) slipped.add(current.key);
     points.textContent = `${score} right${slips ? `, ${slips} wrong` : ""}`;
     feel(right);
     deal();
@@ -357,20 +489,23 @@ function interview() {
   (function next() {
     if (!queue.length) {
       const xp = covered * 6;
+      state.coins += covered * PAY.talk;
+      if (covered) celebrate(count(state, "talk", day()));
       finish(xp);
       tone(523, 659, 784, 1047);
       return show(h("div", { class: "play" },
-        h("div", { class: "done" }, h("h1", {}, `${covered} of ${possible} points`), h("p", {}, `${covered / possible >= 0.7 ? "That would land well." : "Try the same questions again tomorrow, with the missing points in mind."} You earned ${xp} points.`)),
+        h("div", { class: "done" }, h("h1", {}, `${covered} of ${possible} points`), h("p", {}, `${covered / possible >= 0.7 ? "That would land well." : "Try the same questions again tomorrow, with the missing points in mind."} You earned ${xp} points and ${covered * PAY.talk} coins.`)),
         h("div", { class: "stack" }, button("Three more questions", interview, "go"), button("Back to the tower", home))));
     }
     const item = queue.shift();
     const clock = h("span", { class: "clock" }, String(TALK_S));
     const body = h("div", { class: "ask" }, h("h1", {}, item.q), h("p", {}, "Answer out loud, as if they were in front of you."));
-    const reveal = button("Show the key points", () => {
+    const reveal = button("Show the answer", () => {
       stopClock();
       reveal.remove();
-      const boxes = item.points.map((point) => h("li", {}, h("label", {}, h("input", { type: "checkbox" }), point)));
-      body.lastChild.replaceWith(h("p", {}, "Tick what you said."), h("ul", { class: "points" }, boxes), h("p", {}, item.tip));
+      body.classList.add("told");
+      body.lastChild.replaceWith(h("p", {}, "Tick what you said. The words under each point are one good way to say it; use your own."), ...spokenBreakdown(item, true).filter(Boolean));
+      scrollTo(0, 0);
       page.append(button(queue.length ? "Next question" : "Finish", () => {
         covered += page.querySelectorAll("input:checked").length;
         possible += item.points.length;

@@ -1,0 +1,97 @@
+// For each interview question: what to say for each key point, in the same order, and what to avoid.
+// Square brackets mark what only you can fill in.
+export const SPOKEN = {
+  you: { say: [
+    "I am [name], and right now I [your work or studies, in one sentence].",
+    "For the last few months I have been contributing to Optics Framework, and ten of my pull requests are merged.",
+    "I noticed that I keep going back to one kind of bug: the test run says everything is fine, but something was quietly skipped. I enjoy tracking those down.",
+    "That is why this role interests me. I already know the code, I like the problem, and I would like to work on it with the people who use it every day.",
+  ], avoid: "Do not read out your whole CV from school onwards. They have it in front of them." },
+  pr: { say: [
+    "Someone had two test files, and both had a test called Login. The run was green, but only one of the two had actually run.",
+    "I made a tiny project with two files and the same name in each. The run passed, and the report listed Login once.",
+    "When Optics put the files together, it kept one copy, dropped the other, and only wrote a line in the log. Which one you got depended on the order the computer listed the files.",
+    "Now it stops before anything starts, and names the test and both files. I could have merged the two tests, but then we would be guessing what the author meant.",
+    "I tested it with two CSV files, and with one CSV and one YAML file. Those tests fail on the old code and pass with the fix. This is pull request 1563.",
+  ], avoid: "Do not start with file names and functions. Start with the person who had the problem." },
+  hard: { say: [
+    "It was pull request 2436. The page got its data, but our tool said the answer was empty. And each browser reported it in a different way, so there was no single thing to look for.",
+    "My first version was too simple. It treated some other replies, like a 204, as if they were the saved page. A reviewer caught that.",
+    "What settled it was checking what the page itself had asked for, before the browser added anything. That told me when the browser was using its own copy.",
+    "Next time I would write a table of all the cases first, before the fix. I found several of them one at a time in review.",
+  ], avoid: "Do not pretend you got it right the first time. How you found your mistake is the best part of the story." },
+  arch: { say: [
+    "Say the test wants to press the login button. That name can have several values, so Optics takes the first one.",
+    "For that value it tries the exact way first, XPath. Then it looks for the text, then it reads the screen, and then it compares pictures.",
+    "Each of those can use the drivers and sources from the config file, in the order you wrote them.",
+    "If all of that fails and you turned it on, an AI can look at the screen and try.",
+    "One rule matters here: it only moves to the next value if the element was not found. If the phone is disconnected, it stops, because trying again would not help.",
+  ], avoid: "Do not list class names. Tell the story of one button press, and let them ask for more." },
+  flaky: { say: [
+    "First I would look at what CI saved from the runs that failed: logs, screenshots, a trace if there is one.",
+    "Then I would try to make it fail for me. I would run it many times, with the same settings as CI, which is often slower than my laptop.",
+    "My usual suspects are timing, data shared between tests, the order they run in, and the network.",
+    "When I find the cause I fix that. If it is timing, I wait for the real condition. I do not just add a sleep.",
+    "If it is blocking the team, I would set it aside for a few days, with someone's name on it, so it is not forgotten.",
+  ], avoid: "Do not say \"I would run it again until it passes\". A flaky test can be a real bug that shows up only sometimes." },
+  design: { say: [
+    "First a question: what matters most, speed, cost, or covering many phone models? I will assume speed. I would put the tests in a queue, and let each free phone take the next one.",
+    "When a run takes a phone, it gets it for a limited time. If the run dies, the time ends and the phone is free again.",
+    "Before each test I check the phone: battery, storage, network. If it keeps failing, I take it out and tell someone.",
+    "If the phone or the connection failed, I run the test again on another phone. If the app failed, I do not, because that could be a real bug.",
+    "Logs, video and results all go to one place, so nobody has to ask which phone it was.",
+    "Last, I would start the longest tests first, using how long they took before. Then we do not end up waiting for one slow test at the end.",
+  ], avoid: "Do not start drawing boxes straight away. Ask what they need first, even if it is only one question." },
+  rest: { say: [
+    "I start with the normal cases: the right password works, and a wrong password does not.",
+    "Then bad input: no password, an empty body, very long text, the wrong type.",
+    "I check that the status code and the body match what was agreed. For example 401 for a wrong password, not 500.",
+    "Then I try many wrong passwords quickly, and see if it slows me down or locks the account.",
+    "I look at the token too: does it expire, and does it stop working after I log out?",
+    "And I check that passwords never appear in logs, and that the error does not tell a stranger which emails exist.",
+  ], avoid: "Do not list twenty small cases in random order. Say the groups first, then one example from each." },
+  disagree: { say: [
+    "In pull request 1811 I made Optics refuse a YAML file with the same key written twice. The reviewer said I should also refuse a special key, the merge key, when it appears twice.",
+    "I did not want to argue from memory, so I ran both cases through the YAML library.",
+    "I replied that nothing was lost there, and showed the result. Then I checked again and found a case where one value does win. So I wrote a second reply to correct my first one, and explained why I would still leave it.",
+    "It was merged that way. What I learned is to test the awkward case before I answer, and to correct myself in the open when I miss something.",
+  ], avoid: "Do not make the other person look silly. The story is about how you checked, not about who won." },
+  why: { say: [
+    "I have been working in your code for a while, so I know what the job feels like, including the reviews.",
+    "I like that a tester who does not write code can still use Optics, and the same test can run on a phone or in a browser.",
+    "I want to learn how this works on many real devices at once. I cannot learn that at home with one laptop.",
+    "In the first months I could keep doing what I already do: find the places where a run goes quietly wrong, and fix them. After that, [something you would love to build].",
+  ], avoid: "Do not say only what the job gives you. Say what you would bring too." },
+  aitools: { say: [
+    "I use AI a lot, and I do not hide it. It helps me search the code, write first drafts, and find cases I did not think of. I decide what to fix and how.",
+    "I always make sure the bug really happens before anything gets changed. If I cannot see it, I cannot say I fixed it.",
+    "I read what goes into my pull request, because I am the one who has to answer for it. You can pick any part and ask me.",
+    "And I check that the test fails without the fix. That is how I catch it when the AI sounds sure and is wrong.",
+  ], avoid: "Do not hide it, and do not say \"the AI did it\". Before the interview, make sure that every sentence here is true for you." },
+  improve: { say: [
+    "I would let people find more mistakes before they need a phone. dry_run checks a lot today, but some steps still pass there and then fail on every real run.",
+    "That hurts the person who waits for a device, only to find out that a value was wrong.",
+    "I have started small: I opened a pull request so that dry_run also checks the values of the audio steps.",
+    "The risk is refusing something that would have worked. So it should only complain when it is sure that every run would fail.",
+  ], avoid: "Do not give a long list of complaints. One real problem and one small step is much stronger." },
+  sql: { say: [
+    "I would start from users, and LEFT JOIN orders on the user id, so that every user stays in the result.",
+    "Users with no order have empty order columns. So I keep the rows where the order id IS NULL.",
+    "I could also write it with NOT EXISTS, which reads almost like the question: users where no order exists.",
+    "I would be careful with NOT IN. If one order has a NULL user id, it returns no rows at all, and that is hard to notice.",
+  ], avoid: "Do not type in silence. Say what each line is for while you write it.",
+    code: "SELECT u.id, u.name\nFROM users u\nLEFT JOIN orders o ON o.user_id = u.id\nWHERE o.id IS NULL;" },
+  code: { say: [
+    "Two words are anagrams if they have the same letters. So if I sort the letters, \"tea\" and \"eat\" both become \"aet\". That is my key.",
+    "I use a dict. For each word I make the key and add the word to that key's list. At the end, the lists are the groups.",
+    "If there are n words of length k, sorting one word costs k log k, so the total is n times k log k.",
+    "I would ask about capital letters and test an empty list. If the words are long, I could count the letters and skip the sort.",
+  ], avoid: "Do not start typing before you have said the idea in one sentence.",
+    code: "from collections import defaultdict\n\ndef group(words):\n    groups = defaultdict(list)\n    for word in words:\n        groups[\"\".join(sorted(word))].append(word)\n    return list(groups.values())\n\nprint(group([\"tea\", \"eat\", \"tan\"]))" },
+  weak: { say: [
+    "[Name one real weakness.] For example: I sometimes go too deep into one problem and lose track of time.",
+    "[Give one real moment.] For example: I spent two days on a small bug when I should have asked after a few hours.",
+    "[Say what you do now.] For example: I set a time limit. When it ends, I write down what I know and ask someone.",
+    "[Say how it helps.] For example: I ask earlier now, and often the answer takes five minutes.",
+  ], avoid: "Do not use my example unless it is true for you. They will ask a second question about it." },
+};
